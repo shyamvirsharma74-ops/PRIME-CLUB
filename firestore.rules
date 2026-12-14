@@ -1,0 +1,569 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email == 'sshyamvir420@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.membershipTier in ['NONE', 'SILVER', 'GOLD', 'BLACK'] &&
+        data.membershipStatus in ['INACTIVE', 'PENDING', 'ACTIVE', 'PAUSED', 'PAST_DUE', 'CANCELLED', 'EXPIRED'] &&
+        data.role == 'customer' &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('activePlanId' in data) || (data.activePlanId is string && data.activePlanId.size() <= 128)) &&
+        (!('activeSubscriptionId' in data) || (data.activeSubscriptionId is string && data.activeSubscriptionId.size() <= 128)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500));
+    }
+
+    function isValidAdminUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 60));
+    }
+
+    function isValidMembershipPlan(data) {
+      return data.code in ['SILVER', 'GOLD', 'BLACK'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 140 &&
+        data.billingCycle in ['MONTHLY', 'YEARLY'] &&
+        data.priceInr is int && data.priceInr >= 99 && data.priceInr <= 5000000 &&
+        data.currency == 'INR' &&
+        data.features is list && data.features.size() >= 1 && data.features.size() <= 12 &&
+        (data.features.size() == 0 || data.features[0] is string) &&
+        data.active is bool &&
+        data.featured is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        (!('razorpayPlanId' in data) || (data.razorpayPlanId is string && data.razorpayPlanId.size() <= 100));
+    }
+
+    function isValidSubscription(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+        data.planCode in ['SILVER', 'GOLD', 'BLACK'] &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.billingCycle in ['MONTHLY', 'YEARLY'] &&
+        data.amountInr is int && data.amountInr >= 99 && data.amountInr <= 5000000 &&
+        data.status in ['PENDING', 'AUTHENTICATED', 'ACTIVE', 'PAUSED', 'PAST_DUE', 'CANCELLED', 'EXPIRED'] &&
+        data.autoRenew is bool &&
+        data.cancelAtPeriodEnd is bool &&
+        (!('razorpaySubscriptionId' in data) || (data.razorpaySubscriptionId is string && data.razorpaySubscriptionId.size() <= 100)) &&
+        (!('mandateId' in data) || (data.mandateId is string && data.mandateId.size() <= 128)) &&
+        (!('startDate' in data) || data.startDate is timestamp) &&
+        (!('currentPeriodEnd' in data) || data.currentPeriodEnd is timestamp) &&
+        (!('nextBillingDate' in data) || data.nextBillingDate is timestamp);
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.orderRef is string && data.orderRef.size() >= 4 && data.orderRef.size() <= 60 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+        data.planCode in ['SILVER', 'GOLD', 'BLACK'] &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.billingCycle in ['MONTHLY', 'YEARLY'] &&
+        data.subtotalInr is int && data.subtotalInr >= 0 &&
+        data.taxInr is int && data.taxInr >= 0 &&
+        data.amountInr is int && data.amountInr >= 99 && data.amountInr <= 5000000 &&
+        data.currency == 'INR' &&
+        data.merchantUpiId is string && data.merchantUpiId.size() >= 3 && data.merchantUpiId.size() <= 100 &&
+        data.upiUri is string && data.upiUri.size() >= 10 && data.upiUri.size() <= 600 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40 &&
+        data.status in ['QR_GENERATED', 'VERIFICATION_PENDING', 'PAID', 'FAILED', 'EXPIRED'] &&
+        (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 100)) &&
+        (!('razorpayQrId' in data) || (data.razorpayQrId is string && data.razorpayQrId.size() <= 100)) &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 100)) &&
+        (!('utrReference' in data) || (data.utrReference is string && data.utrReference.size() <= 60)) &&
+        (!('subscriptionId' in data) || (data.subscriptionId is string && data.subscriptionId.size() <= 128)) &&
+        (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 128)) &&
+        (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 240)) &&
+        (!('expiresAt' in data) || data.expiresAt is timestamp) &&
+        (!('paidAt' in data) || data.paidAt is timestamp);
+    }
+
+    function isValidMandate(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.subscriptionId is string && data.subscriptionId.size() >= 1 && data.subscriptionId.size() <= 128 &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
+        data.upiApp in ['GPAY', 'PHONEPE', 'PAYTM', 'BHIM', 'OTHER'] &&
+        data.maxAmountInr is int && data.maxAmountInr >= 99 && data.maxAmountInr <= 5000000 &&
+        data.frequency in ['MONTHLY', 'YEARLY'] &&
+        data.status in ['CREATED', 'PENDING_AUTH', 'ACTIVE', 'PAUSED', 'RETRYING', 'REVOKED', 'FAILED'] &&
+        (!('razorpayMandateId' in data) || (data.razorpayMandateId is string && data.razorpayMandateId.size() <= 100)) &&
+        (!('razorpayCustomerId' in data) || (data.razorpayCustomerId is string && data.razorpayCustomerId.size() <= 100)) &&
+        (!('shortUrl' in data) || (data.shortUrl is string && data.shortUrl.size() <= 300)) &&
+        (!('retryCount' in data) || (data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 20)) &&
+        (!('lastFailureReason' in data) || (data.lastFailureReason is string && data.lastFailureReason.size() <= 240)) &&
+        (!('nextDebitAt' in data) || data.nextDebitAt is timestamp) &&
+        (!('lastDebitAt' in data) || data.lastDebitAt is timestamp);
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.subscriptionId is string && data.subscriptionId.size() >= 1 && data.subscriptionId.size() <= 128 &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 5000000 &&
+        data.currency == 'INR' &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40 &&
+        data.status in ['CREATED', 'CAPTURED', 'FAILED', 'REFUNDED'] &&
+        (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128)) &&
+        (!('mandateId' in data) || (data.mandateId is string && data.mandateId.size() <= 128)) &&
+        (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 128)) &&
+        (!('upiApp' in data) || (data.upiApp is string && data.upiApp.size() <= 30)) &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 100)) &&
+        (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 100)) &&
+        (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 240)) &&
+        (!('refundAmountInr' in data) || (data.refundAmountInr is int && data.refundAmountInr >= 0 && data.refundAmountInr <= 5000000)) &&
+        (!('paidAt' in data) || data.paidAt is timestamp);
+    }
+
+    function isValidInvoice(data) {
+      return data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 120 &&
+        data.subscriptionId is string && data.subscriptionId.size() >= 1 && data.subscriptionId.size() <= 128 &&
+        data.paymentId is string && data.paymentId.size() >= 1 && data.paymentId.size() <= 128 &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.billingCycle in ['MONTHLY', 'YEARLY'] &&
+        data.subtotalInr is int && data.subtotalInr >= 0 &&
+        data.taxInr is int && data.taxInr >= 0 &&
+        data.totalInr is int && data.totalInr >= 0 &&
+        data.currency == 'INR' &&
+        data.status in ['PAID', 'REFUNDED', 'VOID'] &&
+        (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 40)) &&
+        (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 100)) &&
+        (!('orderRef' in data) || (data.orderRef is string && data.orderRef.size() <= 60)) &&
+        (!('issuedAt' in data) || data.issuedAt is timestamp);
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 400 &&
+        data.category in ['PAYMENT', 'MANDATE', 'MEMBERSHIP', 'CONCIERGE', 'SYSTEM'] &&
+        data.read is bool &&
+        (!('actionRoute' in data) || (data.actionRoute is string && data.actionRoute.size() <= 60));
+    }
+
+    function isValidPlatformSetting(data) {
+      return data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60 &&
+        data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 140 &&
+        data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 120 &&
+        data.paymentMode in ['TEST_SANDBOX', 'LIVE'] &&
+        data.upiAutoPayEnabled is bool &&
+        data.gstPercentage is int && data.gstPercentage >= 0 && data.gstPercentage <= 30 &&
+        (!('conciergePhone' in data) || (data.conciergePhone is string && data.conciergePhone.size() <= 30)) &&
+        (!('merchantUpiId' in data) || (data.merchantUpiId is string && data.merchantUpiId.size() <= 100)) &&
+        (!('merchantDisplayName' in data) || (data.merchantDisplayName is string && data.merchantDisplayName.size() <= 80)) &&
+        (!('razorpayPublicKeyId' in data) || (data.razorpayPublicKeyId is string && data.razorpayPublicKeyId.size() <= 80)) &&
+        (!('qrPaymentsEnabled' in data) || data.qrPaymentsEnabled is bool);
+    }
+
+    function isValidAdminGatewayConfig(data) {
+      return data.provider is string && data.provider.size() >= 2 && data.provider.size() <= 40 &&
+        data.hasKeySecret is bool &&
+        data.hasWebhookSecret is bool &&
+        data.qrPaymentsEnabled is bool &&
+        data.upiAutoPayEnabled is bool &&
+        data.mode in ['TEST_SANDBOX', 'LIVE'] &&
+        (!('keyId' in data) || (data.keyId is string && data.keyId.size() <= 80)) &&
+        (!('keySecretMasked' in data) || (data.keySecretMasked is string && data.keySecretMasked.size() <= 80)) &&
+        (!('merchantUpiId' in data) || (data.merchantUpiId is string && data.merchantUpiId.size() <= 100)) &&
+        (!('merchantDisplayName' in data) || (data.merchantDisplayName is string && data.merchantDisplayName.size() <= 80)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 120));
+    }
+
+    function isValidInquiry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 1200 &&
+        data.status in ['NEW', 'IN_REVIEW', 'RESOLVED'];
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Users
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().membershipTier == 'NONE' &&
+        incoming().membershipStatus == 'INACTIVE' &&
+        incoming().keys().hasAll(['userId', 'fullName', 'email', 'memberCode', 'membershipTier', 'membershipStatus', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'city', 'memberCode', 'membershipTier', 'membershipStatus', 'activePlanId', 'activeSubscriptionId', 'photoUrl', 'role', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'city', 'photoUrl', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['uid', 'email', 'fullName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'fullName', 'title', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAdminUser(incoming());
+      allow update: if isValidId(adminId) &&
+        isAdmin() &&
+        isValidAdminUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'title', 'updatedAt']);
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 3. Membership Plans
+    match /membership_plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+
+      allow create: if isValidId(planId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'tagline', 'billingCycle', 'priceInr', 'currency', 'features', 'active', 'featured', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['code', 'name', 'tagline', 'billingCycle', 'priceInr', 'currency', 'razorpayPlanId', 'features', 'active', 'featured', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidMembershipPlan(incoming());
+
+      allow update: if isValidId(planId) &&
+        isAdmin() &&
+        isValidMembershipPlan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'tagline', 'billingCycle', 'priceInr', 'currency', 'razorpayPlanId', 'features', 'active', 'featured', 'sortOrder', 'updatedAt']);
+
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    // 4. Subscriptions
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(subscriptionId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'userName', 'planId', 'planCode', 'planName', 'billingCycle', 'amountInr', 'status', 'autoRenew', 'cancelAtPeriodEnd', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'planId', 'planCode', 'planName', 'billingCycle', 'amountInr', 'status', 'razorpaySubscriptionId', 'mandateId', 'autoRenew', 'cancelAtPeriodEnd', 'startDate', 'currentPeriodEnd', 'nextBillingDate', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidSubscription(incoming()) &&
+        exists(/databases/$(database)/documents/membership_plans/$(incoming().planId)) &&
+        (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().status == 'PENDING')
+        );
+
+      allow update: if isValidId(subscriptionId) &&
+        isSignedIn() &&
+        isValidSubscription(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['PENDING', 'AUTHENTICATED', 'ACTIVE', 'PAUSED', 'PAST_DUE'] &&
+            incoming().status == 'CANCELLED' &&
+            incoming().autoRenew == false &&
+            incoming().cancelAtPeriodEnd == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'autoRenew', 'cancelAtPeriodEnd', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(subscriptionId) && isAdmin();
+    }
+
+    // 4b. Dynamic UPI QR Payment Orders (owner creates QR_GENERATED & submits UTR; never self-marks PAID)
+    match /payment_orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(orderId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['orderRef', 'userId', 'userName', 'userEmail', 'planId', 'planCode', 'planName', 'billingCycle', 'subtotalInr', 'taxInr', 'amountInr', 'currency', 'merchantUpiId', 'upiUri', 'paymentMethod', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['orderRef', 'userId', 'userName', 'userEmail', 'planId', 'planCode', 'planName', 'billingCycle', 'subtotalInr', 'taxInr', 'amountInr', 'currency', 'merchantUpiId', 'upiUri', 'paymentMethod', 'razorpayOrderId', 'razorpayQrId', 'razorpayPaymentId', 'utrReference', 'subscriptionId', 'invoiceId', 'status', 'failureReason', 'expiresAt', 'paidAt', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPaymentOrder(incoming()) &&
+        exists(/databases/$(database)/documents/membership_plans/$(incoming().planId)) &&
+        (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().status == 'QR_GENERATED')
+        );
+
+      allow update: if isValidId(orderId) &&
+        isSignedIn() &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().orderRef == existing().orderRef &&
+        incoming().amountInr == existing().amountInr &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['QR_GENERATED', 'VERIFICATION_PENDING'] &&
+            incoming().status == 'VERIFICATION_PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['utrReference', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 5. Payment Mandates (UPI AutoPay mandates)
+    match /payment_mandates/{mandateId} {
+      allow get: if isValidId(mandateId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(mandateId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['userId', 'subscriptionId', 'planName', 'upiId', 'upiApp', 'maxAmountInr', 'frequency', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'subscriptionId', 'planName', 'upiId', 'upiApp', 'razorpayMandateId', 'razorpayCustomerId', 'maxAmountInr', 'frequency', 'status', 'shortUrl', 'retryCount', 'lastFailureReason', 'nextDebitAt', 'lastDebitAt', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidMandate(incoming()) &&
+        exists(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)) &&
+        (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().status in ['CREATED', 'PENDING_AUTH'])
+        );
+
+      allow update: if isValidId(mandateId) &&
+        isSignedIn() &&
+        isValidMandate(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().subscriptionId == existing().subscriptionId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['CREATED', 'PENDING_AUTH', 'ACTIVE', 'PAUSED', 'RETRYING', 'FAILED'] &&
+            incoming().status in ['PAUSED', 'REVOKED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(mandateId) && isAdmin();
+    }
+
+    // 6. Payment Records (immutable ledger; written only by verified backend Admin SDK or Admin)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(paymentId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['userId', 'subscriptionId', 'planName', 'amountInr', 'currency', 'paymentMethod', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'subscriptionId', 'orderId', 'mandateId', 'invoiceId', 'planName', 'amountInr', 'currency', 'paymentMethod', 'upiApp', 'razorpayPaymentId', 'razorpayOrderId', 'status', 'failureReason', 'refundAmountInr', 'paidAt', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPaymentRecord(incoming());
+
+      allow update: if isValidId(paymentId) &&
+        isAdmin() &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'refundAmountInr', 'failureReason', 'invoiceId', 'updatedAt']);
+
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // 7. Invoices & Digital Receipts
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(invoiceId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['invoiceNumber', 'userId', 'customerName', 'customerEmail', 'subscriptionId', 'paymentId', 'planName', 'billingCycle', 'subtotalInr', 'taxInr', 'totalInr', 'currency', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['invoiceNumber', 'userId', 'customerName', 'customerEmail', 'subscriptionId', 'paymentId', 'planName', 'billingCycle', 'paymentMethod', 'paymentReference', 'orderRef', 'subtotalInr', 'taxInr', 'totalInr', 'currency', 'status', 'issuedAt', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidInvoice(incoming());
+
+      allow update: if isValidId(invoiceId) &&
+        isAdmin() &&
+        isValidInvoice(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(invoiceId) && isAdmin();
+    }
+
+    // 8. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(notificationId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['userId', 'title', 'body', 'category', 'read', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'body', 'category', 'read', 'actionRoute', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidNotification(incoming());
+
+      allow update: if isValidId(notificationId) &&
+        isSignedIn() &&
+        isValidNotification(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 9. Settings (settings/public readable for brand, merchant UPI VPA & QR toggle; admin writes)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'public' || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(settingId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['brandName', 'tagline', 'supportEmail', 'paymentMode', 'upiAutoPayEnabled', 'gstPercentage', 'updatedAt']) &&
+        incoming().keys().hasOnly(['brandName', 'tagline', 'supportEmail', 'conciergePhone', 'merchantUpiId', 'merchantDisplayName', 'razorpayPublicKeyId', 'qrPaymentsEnabled', 'paymentMode', 'upiAutoPayEnabled', 'gstPercentage', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPlatformSetting(incoming());
+
+      allow update: if isValidId(settingId) &&
+        isAdmin() &&
+        isValidPlatformSetting(incoming()) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'tagline', 'supportEmail', 'conciergePhone', 'merchantUpiId', 'merchantDisplayName', 'razorpayPublicKeyId', 'qrPaymentsEnabled', 'paymentMode', 'upiAutoPayEnabled', 'gstPercentage', 'updatedAt']);
+
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 9b. Admin Gateway Config (masked config status admin-only; encrypted secrets doc denied to all client SDKs)
+    match /admin_payment_config/{configId} {
+      allow get, list: if isValidId(configId) && configId != 'gateway_secrets' && isAdmin();
+      allow create, update: if isValidId(configId) &&
+        configId != 'gateway_secrets' &&
+        isAdmin() &&
+        incoming().keys().hasAll(['provider', 'hasKeySecret', 'hasWebhookSecret', 'qrPaymentsEnabled', 'upiAutoPayEnabled', 'mode', 'updatedAt']) &&
+        incoming().keys().hasOnly(['provider', 'keyId', 'keySecretMasked', 'hasKeySecret', 'hasWebhookSecret', 'merchantUpiId', 'merchantDisplayName', 'qrPaymentsEnabled', 'upiAutoPayEnabled', 'mode', 'updatedBy', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAdminGatewayConfig(incoming());
+      allow delete: if isValidId(configId) && configId != 'gateway_secrets' && isAdmin();
+    }
+
+    // 10. Contact Inquiries
+    match /contact_inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(inquiryId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'NEW' &&
+        incoming().keys().hasAll(['userId', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidInquiry(incoming());
+
+      allow update: if isValidId(inquiryId) &&
+        isAdmin() &&
+        isValidInquiry(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+  }
+}

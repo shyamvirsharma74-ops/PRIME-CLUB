@@ -1,0 +1,6 @@
+{
+  "name": "Prime Club",
+  "description": "Luxury black-and-gold membership platform with UPI AutoPay subscriptions, customer portal, admin dashboard, and Firebase backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

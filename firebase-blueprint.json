@@ -1,0 +1,330 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "PRIME CLUB customer profile and read-only membership summary updated by verified backend billing.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "Customer display name" },
+        "email": { "type": "string", "description": "Customer email address" },
+        "phone": { "type": "string", "description": "Optional phone number" },
+        "city": { "type": "string", "description": "Optional home city" },
+        "memberCode": { "type": "string", "description": "Unique concierge card code" },
+        "membershipTier": {
+          "type": "string",
+          "enum": ["NONE", "SILVER", "GOLD", "BLACK"],
+          "description": "Current membership tier"
+        },
+        "membershipStatus": {
+          "type": "string",
+          "enum": ["INACTIVE", "PENDING", "ACTIVE", "PAUSED", "PAST_DUE", "CANCELLED", "EXPIRED"],
+          "description": "Current membership lifecycle status"
+        },
+        "activePlanId": { "type": "string", "description": "Active plan document ID if any" },
+        "activeSubscriptionId": { "type": "string", "description": "Active subscription document ID if any" },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL" },
+        "role": { "type": "string", "enum": ["customer"], "description": "Client role (always customer)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "fullName", "email", "memberCode", "membershipTier", "membershipStatus", "role", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized PRIME CLUB administrator profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "createdAt", "updatedAt"]
+    },
+    "MembershipPlan": {
+      "title": "MembershipPlan",
+      "description": "Configurable monthly or yearly PRIME CLUB membership plan.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Tier code e.g. SILVER, GOLD, BLACK" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "priceInr": { "type": "integer", "description": "Plan price in INR" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "razorpayPlanId": { "type": "string" },
+        "features": { "type": "string", "description": "Bounded array of privilege strings (max 12)" },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "tagline", "billingCycle", "priceInr", "currency", "features", "active", "featured", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Customer subscription record tied to a plan and either one-time QR order or UPI AutoPay mandate.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "planId": { "type": "string" },
+        "planCode": { "type": "string" },
+        "planName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "amountInr": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "AUTHENTICATED", "ACTIVE", "PAUSED", "PAST_DUE", "CANCELLED", "EXPIRED"] },
+        "razorpaySubscriptionId": { "type": "string" },
+        "mandateId": { "type": "string" },
+        "autoRenew": { "type": "boolean" },
+        "cancelAtPeriodEnd": { "type": "boolean" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "currentPeriodEnd": { "type": "string", "format": "date-time" },
+        "nextBillingDate": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "planId", "planCode", "planName", "billingCycle", "amountInr", "status", "autoRenew", "cancelAtPeriodEnd", "createdAt", "updatedAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Unique dynamic UPI QR payment order awaiting verified gateway or merchant confirmation.",
+      "type": "object",
+      "properties": {
+        "orderRef": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "planId": { "type": "string" },
+        "planCode": { "type": "string" },
+        "planName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "subtotalInr": { "type": "integer" },
+        "taxInr": { "type": "integer" },
+        "amountInr": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "merchantUpiId": { "type": "string" },
+        "upiUri": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "razorpayOrderId": { "type": "string" },
+        "razorpayQrId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "utrReference": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "status": { "type": "string", "enum": ["QR_GENERATED", "VERIFICATION_PENDING", "PAID", "FAILED", "EXPIRED"] },
+        "failureReason": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderRef", "userId", "userName", "userEmail", "planId", "planCode", "planName", "billingCycle", "subtotalInr", "taxInr", "amountInr", "currency", "merchantUpiId", "upiUri", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentMandate": {
+      "title": "PaymentMandate",
+      "description": "UPI AutoPay recurring debit mandate.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "planName": { "type": "string" },
+        "upiId": { "type": "string" },
+        "upiApp": { "type": "string", "enum": ["GPAY", "PHONEPE", "PAYTM", "BHIM", "OTHER"] },
+        "razorpayMandateId": { "type": "string" },
+        "razorpayCustomerId": { "type": "string" },
+        "maxAmountInr": { "type": "integer" },
+        "frequency": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "status": { "type": "string", "enum": ["CREATED", "PENDING_AUTH", "ACTIVE", "PAUSED", "RETRYING", "REVOKED", "FAILED"] },
+        "shortUrl": { "type": "string" },
+        "retryCount": { "type": "integer" },
+        "lastFailureReason": { "type": "string" },
+        "nextDebitAt": { "type": "string", "format": "date-time" },
+        "lastDebitAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "subscriptionId", "planName", "upiId", "upiApp", "maxAmountInr", "frequency", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Verified payment or refund ledger record written by Cloud Functions or Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "mandateId": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "planName": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "paymentMethod": { "type": "string" },
+        "upiApp": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "razorpayOrderId": { "type": "string" },
+        "status": { "type": "string", "enum": ["CREATED", "CAPTURED", "FAILED", "REFUNDED"] },
+        "failureReason": { "type": "string" },
+        "refundAmountInr": { "type": "integer" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "subscriptionId", "planName", "amountInr", "currency", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Tax invoice / digital payment receipt for a verified membership charge.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "planName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "YEARLY"] },
+        "paymentMethod": { "type": "string" },
+        "paymentReference": { "type": "string" },
+        "orderRef": { "type": "string" },
+        "subtotalInr": { "type": "integer" },
+        "taxInr": { "type": "integer" },
+        "totalInr": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "status": { "type": "string", "enum": ["PAID", "REFUNDED", "VOID"] },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "userId", "customerName", "customerEmail", "subscriptionId", "paymentId", "planName", "billingCycle", "subtotalInr", "taxInr", "totalInr", "currency", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Real-time membership, mandate, and billing alert.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["PAYMENT", "MANDATE", "MEMBERSHIP", "CONCIERGE", "SYSTEM"] },
+        "read": { "type": "boolean" },
+        "actionRoute": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "PlatformSetting": {
+      "title": "PlatformSetting",
+      "description": "PRIME CLUB platform branding, public UPI merchant ID, QR toggle, and payment mode settings.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "conciergePhone": { "type": "string" },
+        "merchantUpiId": { "type": "string" },
+        "merchantDisplayName": { "type": "string" },
+        "razorpayPublicKeyId": { "type": "string" },
+        "qrPaymentsEnabled": { "type": "boolean" },
+        "paymentMode": { "type": "string", "enum": ["TEST_SANDBOX", "LIVE"] },
+        "upiAutoPayEnabled": { "type": "boolean" },
+        "gstPercentage": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandName", "tagline", "supportEmail", "paymentMode", "upiAutoPayEnabled", "gstPercentage", "updatedAt"]
+    },
+    "AdminGatewayConfig": {
+      "title": "AdminGatewayConfig",
+      "description": "Admin-only gateway credential status (masked indicators only; encrypted secrets live server-side).",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "keyId": { "type": "string" },
+        "keySecretMasked": { "type": "string" },
+        "hasKeySecret": { "type": "boolean" },
+        "hasWebhookSecret": { "type": "boolean" },
+        "merchantUpiId": { "type": "string" },
+        "merchantDisplayName": { "type": "string" },
+        "qrPaymentsEnabled": { "type": "boolean" },
+        "upiAutoPayEnabled": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["TEST_SANDBOX", "LIVE"] },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "hasKeySecret", "hasWebhookSecret", "qrPaymentsEnabled", "upiAutoPayEnabled", "mode", "updatedAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Customer concierge or support inquiry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["NEW", "IN_REVIEW", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer profiles and membership summaries."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents."
+    },
+    "/membership_plans/{planId}": {
+      "schema": { "$ref": "#/entities/MembershipPlan" },
+      "description": "Configurable PRIME CLUB monthly and yearly membership tiers."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Customer subscriptions linked to plans, QR orders, or UPI AutoPay mandates."
+    },
+    "/payment_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Unique dynamic UPI QR payment orders."
+    },
+    "/payment_mandates/{mandateId}": {
+      "schema": { "$ref": "#/entities/PaymentMandate" },
+      "description": "UPI AutoPay recurring mandates."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Verified payment and refund transaction ledger."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Generated GST invoices and digital payment receipts."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notifications."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSetting" },
+      "description": "Public website/app settings (settings/public) and admin-only configurations."
+    },
+    "/admin_payment_config/{configId}": {
+      "schema": { "$ref": "#/entities/AdminGatewayConfig" },
+      "description": "Admin-only payment gateway credential metadata; encrypted secrets are stored server-only."
+    },
+    "/contact_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Customer support and concierge inquiries."
+    }
+  }
+}

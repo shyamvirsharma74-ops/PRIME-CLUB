@@ -1,0 +1,23 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // User profile avatars (max 5MB image, owner only)
+    match /users/{userId}/avatar/{fileName} {
+      allow read: if request.auth != null && (request.auth.uid == userId || request.auth.token.email == 'sshyamvir420@gmail.com');
+      allow write: if request.auth != null &&
+        request.auth.uid == userId &&
+        request.resource.size < 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    // Generated PDF invoices (owner read only; written by Cloud Functions Admin SDK)
+    match /invoices/{userId}/{fileName} {
+      allow read: if request.auth != null && (request.auth.uid == userId || request.auth.token.email == 'sshyamvir420@gmail.com');
+      allow write: if false;
+    }
+  }
+}
